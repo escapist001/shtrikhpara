@@ -18,6 +18,7 @@ type Report struct {
 	After    string   `json:"after"`
 	InputSHA InputSHA `json:"inputSha256"`
 	Changes  []Change `json:"changes"`
+	BOM      []BOMRow `json:"bom"`
 	Open     int      `json:"open"`
 	Checks   []Check  `json:"checks"`
 }
@@ -35,6 +36,13 @@ type Change struct {
 	AfterQty  int    `json:"afterQty"`
 }
 
+type BOMRow struct {
+	Part      string `json:"part"`
+	BeforeQty int    `json:"beforeQty"`
+	AfterQty  int    `json:"afterQty"`
+	State     string `json:"state"`
+}
+
 type Check struct {
 	ID             string `json:"id"`
 	Page           int    `json:"page"`
@@ -43,6 +51,9 @@ type Check struct {
 	PreviousPart   string `json:"previousPart"`
 	CurrentPart    string `json:"currentPart"`
 	TargetPart     string `json:"targetPart,omitempty"`
+	PreviousQty    int    `json:"previousQty,omitempty"`
+	CurrentQty     int    `json:"currentQty,omitempty"`
+	TargetQty      int    `json:"targetQty,omitempty"`
 	State          string `json:"state"`
 	Reason         string `json:"reason,omitempty"`
 	PreviousPhoto  string `json:"previousPhoto,omitempty"`
@@ -93,18 +104,19 @@ func Evaluate(read ReadFile, decisions []Decision) (Report, error) {
 	report := Report{
 		Schema: 1, Project: input.Title, Before: input.Before, After: input.After,
 		InputSHA: InputSHA{digest(metadata), digest(beforeBytes), digest(afterBytes)},
-		Changes:  changes, Checks: make([]Check, 0, len(input.References)),
+		Changes:  changes, BOM: diffBOM(before, after), Checks: make([]Check, 0, len(input.References)),
 	}
 	seen := make(map[string]bool, len(input.References))
 	for _, ref := range input.References {
-		if ref.ID == "" || seen[ref.ID] || ref.Label == "" || ref.Page < 1 || before[ref.Part] == 0 {
+		beforeQty, afterQty := before[ref.Part], after[ref.Part]
+		if ref.ID == "" || seen[ref.ID] || ref.Label == "" || ref.Page < 1 || beforeQty == 0 {
 			return Report{}, fmt.Errorf("project.json: invalid reference %q", ref.ID)
 		}
 		decision, chosen := byID[ref.ID]
-		if chosen && after[ref.Part] != 0 {
+		if chosen && ref.Kind != "quantity" && afterQty > 0 {
 			return Report{}, fmt.Errorf("reference %q is unchanged and needs no decision", ref.ID)
 		}
-		check, err := review(read, ref, targets[ref.Part], after[ref.Part] > 0, decision)
+		check, err := review(read, ref, targets[ref.Part], beforeQty, afterQty, decision)
 		if err != nil {
 			return Report{}, err
 		}
@@ -123,13 +135,58 @@ func Evaluate(read ReadFile, decisions []Decision) (Report, error) {
 	return report, nil
 }
 
-func review(read ReadFile, ref reference, target string, unchanged bool, decision Decision) (Check, error) {
+func diffBOM(before, after map[string]int) []BOMRow {
+	rows := make([]BOMRow, 0, max(len(before), len(after)))
+	for part, beforeQty := range before {
+		row := BOMRow{Part: part, BeforeQty: beforeQty, AfterQty: after[part]}
+		switch {
+		case row.AfterQty == 0:
+			row.State = "removed"
+		case row.AfterQty != row.BeforeQty:
+			row.State = "quantity"
+		default:
+			row.State = "unchanged"
+		}
+		rows = append(rows, row)
+	}
+	for part, afterQty := range after {
+		if before[part] == 0 {
+			rows = append(rows, BOMRow{Part: part, AfterQty: afterQty, State: "added"})
+		}
+	}
+	slices.SortFunc(rows, func(a, b BOMRow) int { return strings.Compare(a.Part, b.Part) })
+	return rows
+}
+
+func review(read ReadFile, ref reference, target string, beforeQty, afterQty int, decision Decision) (Check, error) {
 	check := Check{
 		ID: ref.ID, Page: ref.Page, Kind: ref.Kind, Label: ref.Label,
 		PreviousPart: ref.Part, CurrentPart: ref.Part, TargetPart: target, State: "open",
 	}
-	if ref.Kind != "step" && ref.Kind != "photo" || (ref.Kind == "photo") != (ref.Photo != nil) {
+	if ref.Kind != "step" && ref.Kind != "photo" && ref.Kind != "quantity" || (ref.Kind == "photo") != (ref.Photo != nil) {
 		return Check{}, fmt.Errorf("project.json: invalid kind at %q", ref.ID)
+	}
+	if ref.Kind == "quantity" {
+		if afterQty == 0 || beforeQty == afterQty {
+			return Check{}, fmt.Errorf("project.json: invalid quantity reference %q", ref.ID)
+		}
+		if decision.Photo != "" || decision.SHA256 != "" {
+			return Check{}, fmt.Errorf("reference %q does not have a photo", ref.ID)
+		}
+		check.TargetPart = ref.Part
+		check.PreviousQty, check.CurrentQty, check.TargetQty = beforeQty, beforeQty, afterQty
+		switch {
+		case decision.Reference == "":
+			check.Reason = "review_required"
+		case decision.Part != ref.Part || decision.Qty != afterQty:
+			check.Reason = "wrong_quantity"
+		default:
+			check.State, check.CurrentQty = "resolved", afterQty
+		}
+		return check, nil
+	}
+	if decision.Qty != 0 {
+		return Check{}, fmt.Errorf("reference %q does not have a quantity", ref.ID)
 	}
 	if ref.Photo != nil {
 		sum, err := hex.DecodeString(ref.Photo.SHA256)
@@ -145,7 +202,7 @@ func review(read ReadFile, ref reference, target string, unchanged bool, decisio
 		check.Photo, check.PhotoSHA256 = check.PreviousPhoto, check.PreviousSHA256
 	}
 	switch {
-	case unchanged:
+	case afterQty > 0:
 		check.State = "unchanged"
 	case target == "":
 		check.Reason = "replacement_missing"

@@ -1,6 +1,7 @@
-"""Render the two authored fixture photos from the same camera.
+"""Render the authored fixture photos or export their geometry for the 3D viewer.
 
 blender --background --python tools/render-demo.py -- /path/to/output
+blender --background --python tools/render-demo.py -- /path/to/output --model
 """
 import math
 import sys
@@ -9,7 +10,8 @@ from pathlib import Path
 import bpy
 from mathutils import Vector
 
-output = Path(sys.argv[sys.argv.index("--") + 1])
+args = sys.argv[sys.argv.index("--") + 1:]
+output = Path(args[0])
 output.mkdir(parents=True, exist_ok=True)
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.object.delete(use_global=False)
@@ -68,7 +70,7 @@ chip = material("Ceramic black", (.033, .04, .044), .06, .52)
 silk = material("Silkscreen", (.68, .68, .56), roughness=.54)
 connector = material("Ivory polymer", (.68, .61, .46), roughness=.36)
 box("Work surface", (0, 0, -.008), (2, 2, .009), table, 0)
-box("Aluminum bottom plate", (0, 0, 0), (.136, .097, .006), base, .0017)
+plate = box("Aluminum bottom plate", (0, 0, 0), (.136, .097, .006), base, .0017)
 
 assembly = []
 assembly.append(box("Controller PCB", (0, 0, 0), (.108, .073, .0028), board, .00085))
@@ -88,13 +90,15 @@ for i in range(5):
     assembly.append(box("Chip pad", (x,.015,.0016),(.0011,.005,.00025),steel,.00005))
     assembly.append(box("Chip pad", (x,-.005,.0016),(.0011,.005,.00025),steel,.00005))
 posts = []
+screws = []
 for x in (-.045, .045):
     for y in (-.029, .029):
         posts.append(cylinder("Hexagonal standoff", (x,y,0), .0045, 1, metal, 6))
-        assembly.append(cylinder("Steel screw", (x,y,.0024), .003,.0019,steel))
+        screw = cylinder("Steel screw", (x,y,.0024), .003,.0019,steel)
         screw_slot=box("Screw drive", (x,y,.00339),(.004,.00065,.00018),chip,.00008)
         screw_slot.rotation_euler.z=math.radians(25)
-        assembly.append(screw_slot)
+        screws.extend((screw, screw_slot))
+        assembly.extend((screw, screw_slot))
 
 scene = bpy.context.scene
 scene.render.engine = "CYCLES"
@@ -112,16 +116,55 @@ bpy.ops.object.camera_add(location=(.174,-.239,.126))
 camera = bpy.context.object
 camera.data.type = "ORTHO"
 camera.data.ortho_scale = .208
-point(camera,(0,0,.017))
+camera_target_height = .017
+point(camera,(0,0,camera_target_height))
 scene.camera = camera
 
-for revision,height in (("r3",.020),("r4",.025)):
+def set_standoff_height(height):
     for post in posts:
         post.scale.z = height
         post.location.z = .003 + height/2
+
+def shift_board(distance):
     for part in assembly:
-        part.location.z += .0044 + height
-    scene.render.filepath = str(output/f"{revision}.png")
-    bpy.ops.render.render(write_still=True)
+        part.location.z += distance
+
+if "--model" in args:
+    set_standoff_height(.020)
+    shift_board(.0044 + .020)
+    plate["mechanism"] = "base"
+    camera["targetHeight"] = camera_target_height
+    camera["frameWidth"] = camera.data.ortho_scale
+    for post in posts:
+        post["mechanism"] = "stand"
     for part in assembly:
-        part.location.z -= .0044 + height
+        part["mechanism"] = "screws" if part in screws else "board"
+
+    base_screws = []
+    for x in (-.050, .050):
+        y = -.042
+        head = cylinder("Additional base screw", (x,y,.0039), .0032,.0018,steel)
+        drive = box("Additional screw drive", (x,y,.00483), (.004,.00065,.00018), chip,.00008)
+        drive.rotation_euler.z = math.radians(25)
+        for part in (head, drive):
+            part["mechanism"] = "baseScrews"
+        base_screws.extend((head, drive))
+
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in [plate, camera, *posts, *assembly, *base_screws]:
+        obj.select_set(True)
+    bpy.ops.export_scene.gltf(
+        filepath=str(output / "table.glb"),
+        export_format="GLB",
+        use_selection=True,
+        export_apply=True,
+        export_cameras=True,
+        export_extras=True,
+    )
+else:
+    for revision,height in (("r3",.020),("r4",.025)):
+        set_standoff_height(height)
+        shift_board(.0044 + height)
+        scene.render.filepath = str(output/f"{revision}.png")
+        bpy.ops.render.render(write_still=True)
+        shift_board(-(.0044 + height))

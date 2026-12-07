@@ -1,9 +1,9 @@
-export type Decision = { reference: string; part: string; photo?: string; sha256?: string }
+export type Decision = { reference: string; part: string; qty?: number; photo?: string; sha256?: string }
 
 export type Check = {
   id: string
   page: number
-  kind: 'step' | 'photo'
+  kind: 'step' | 'photo' | 'quantity'
   label: string
   previousPart: string
   currentPart: string
@@ -11,15 +11,21 @@ export type Check = {
   state: 'open' | 'resolved' | 'unchanged'
   reason?: string
   photo?: string
+  previousQty?: number
+  currentQty?: number
+  targetQty?: number
 }
 
-type Manifest = {
+export type BomRow = { part: string; beforeQty: number; afterQty: number; state: 'added' | 'removed' | 'quantity' | 'unchanged' }
+
+export type Manifest = {
   project: string
   before: string
   after: string
   open: number
   changes: { from: string; to: string; beforeQty: number; afterQty: number }[]
   checks: Check[]
+  bom: BomRow[]
 }
 
 type PhotoSet = { before: string; after: string; sha256: string }
@@ -32,6 +38,7 @@ type Project = {
 export type Review = {
   photo: PhotoSet
   images: PhotoSources
+  csv: { before: string; after: string }
   dispose(): void
   order: string[]
   evaluate(decisions: Decision[]): { manifest: Manifest; json: string }
@@ -70,8 +77,12 @@ async function bytes(url: string) {
   return new Uint8Array(await response.arrayBuffer())
 }
 
+function objectURL(data: Uint8Array, type: string) {
+  return URL.createObjectURL(new Blob([data.slice().buffer], { type }))
+}
+
 async function imageSource(data: Uint8Array) {
-  const src = URL.createObjectURL(new Blob([data.slice().buffer], { type: 'image/webp' }))
+  const src = objectURL(data, 'image/webp')
   try {
     const image = new Image()
     image.src = src
@@ -139,13 +150,20 @@ export async function loadReview(): Promise<Review> {
   const after = nextPhoto ? await imageSource(nextPhoto).catch(() => undefined) : undefined
   if (nextPhoto && after) bundle[photo.after] = nextPhoto
   const images = { before, after }
+  const csv = {
+    before: objectURL(bundle['before.csv'], 'text/csv'),
+    after: objectURL(bundle['after.csv'], 'text/csv'),
+  }
   function dispose() {
     URL.revokeObjectURL(before)
     if (after) URL.revokeObjectURL(after)
+    URL.revokeObjectURL(csv.before)
+    URL.revokeObjectURL(csv.after)
   }
   return {
     photo,
     images,
+    csv,
     dispose,
     order: project.references.map((reference) => reference.id),
     evaluate(decisions) {

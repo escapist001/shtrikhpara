@@ -3,7 +3,9 @@ package revision
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -131,5 +133,113 @@ func TestHashCaseDoesNotChangeTheReviewedPhoto(t *testing.T) {
 	}
 	if report.Open != 0 || report.Checks[0].PhotoSHA256 != strings.ToLower(photo.SHA256) {
 		t.Fatalf("same digest should resolve and export canonically: %+v", report)
+	}
+}
+
+func quantitySample() (fstest.MapFS, Decision, Decision) {
+	files, step, photo := sample()
+	files["before.csv"].Data = []byte("part_id,qty\nST-20,4\nSCR-M3,3\nCTRL-01,1\n")
+	files["after.csv"].Data = []byte("part_id,qty\nST-25,4\nCTRL-01,1\nSCR-M3,5\n")
+	metadata := files["project.json"]
+	metadata.Data = bytes.Replace(metadata.Data, []byte(`"references":[`), []byte(`"references":[
+	  {"id":"qty-06","page":8,"kind":"quantity","label":"Крепёж · шаг 06","part":"SCR-M3"},`), 1)
+	return files, step, photo
+}
+
+func TestQuantityReviewUsesBOMCountsAndConfirmsTheTarget(t *testing.T) {
+	files, step, photo := quantitySample()
+	for _, tc := range []struct {
+		name, decision, state, reason string
+		open, currentQty              int
+	}{
+		{"initial", `[]`, "open", "review_required", 1, 3},
+		{"wrong count", `[{"reference":"qty-06","part":"SCR-M3","qty":4}]`, "open", "wrong_quantity", 1, 3},
+		{"missing count", `[{"reference":"qty-06","part":"SCR-M3"}]`, "open", "wrong_quantity", 1, 3},
+		{"wrong part", `[{"reference":"qty-06","part":"CTRL-01","qty":5}]`, "open", "wrong_quantity", 1, 3},
+		{"confirmed", `[{"reference":"qty-06","part":"SCR-M3","qty":5}]`, "resolved", "", 0, 5},
+		{"undone", `[]`, "open", "review_required", 1, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			quantity, err := DecodeDecisions([]byte(tc.decision))
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := Render(files.ReadFile, append([]Decision{step, photo}, quantity...))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var report struct {
+				Open   int
+				Checks []struct {
+					ID, Kind, State, Reason, TargetPart string
+					PreviousQty, CurrentQty, TargetQty  int
+				}
+			}
+			if err := json.Unmarshal(data, &report); err != nil {
+				t.Fatal(err)
+			}
+			if report.Open != tc.open || len(report.Checks) != 4 {
+				t.Fatalf("unexpected review count: %+v", report)
+			}
+			check := report.Checks[1]
+			if check.ID != "qty-06" || check.Kind != "quantity" || check.TargetPart != "SCR-M3" ||
+				check.PreviousQty != 3 || check.CurrentQty != tc.currentQty || check.TargetQty != 5 ||
+				check.State != tc.state || check.Reason != tc.reason {
+				t.Fatalf("unexpected quantity check: %+v", check)
+			}
+			if tc.open == 0 {
+				reordered, err := Render(files.ReadFile, append(quantity, photo, step))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(data, reordered) {
+					t.Fatal("decision order changed the exported report")
+				}
+			}
+		})
+	}
+}
+
+func TestBOMReportIncludesTheSortedUnionOfParts(t *testing.T) {
+	files, _, _ := quantitySample()
+	withoutQuantityReference, _, _ := sample()
+	files["project.json"] = withoutQuantityReference["project.json"]
+	data, err := Render(files.ReadFile, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		Part   string `json:"part"`
+		Before int    `json:"beforeQty"`
+		After  int    `json:"afterQty"`
+		State  string `json:"state"`
+	}
+	var report struct {
+		BOM []row `json:"bom"`
+	}
+	if err := json.Unmarshal(data, &report); err != nil {
+		t.Fatal(err)
+	}
+	want := []row{
+		{"CTRL-01", 1, 1, "unchanged"},
+		{"SCR-M3", 3, 5, "quantity"},
+		{"ST-20", 4, 0, "removed"},
+		{"ST-25", 0, 4, "added"},
+	}
+	if !slices.Equal(report.BOM, want) {
+		t.Fatalf("BOM = %+v, want %+v", report.BOM, want)
+	}
+}
+
+func TestQuantityReferenceRequiresADifferentCountForAnExistingPart(t *testing.T) {
+	for _, after := range []string{
+		"part_id,qty\nST-25,4\nCTRL-01,1\nSCR-M3,3\n",
+		"part_id,qty\nST-25,4\nCTRL-01,1\n",
+	} {
+		files, _, _ := quantitySample()
+		files["after.csv"].Data = []byte(after)
+		if _, err := Render(files.ReadFile, nil); err == nil || !strings.Contains(err.Error(), "invalid quantity reference") {
+			t.Fatalf("expected an invalid quantity reference, got %v", err)
+		}
 	}
 }

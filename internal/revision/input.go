@@ -18,6 +18,7 @@ type ReadFile func(name string) ([]byte, error)
 type Decision struct {
 	Reference string `json:"reference"`
 	Part      string `json:"part"`
+	Qty       int    `json:"qty,omitempty"`
 	Photo     string `json:"photo,omitempty"`
 	SHA256    string `json:"sha256,omitempty"`
 }

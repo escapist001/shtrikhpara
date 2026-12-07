@@ -34,6 +34,13 @@
       "label": "Шаг 05",
       "page": 7,
       "part": "CTRL-01"
+    },
+    {
+      "id": "qty-06",
+      "kind": "quantity",
+      "label": "Крепёж · шаг 06",
+      "page": 8,
+      "part": "SCR-M3"
     }
   ]
 }

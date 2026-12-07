@@ -1,71 +1,130 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, shallowRef, useTemplateRef } from 'vue'
-import ManualSheet from './components/ManualSheet.vue'
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue'
+import BillOfMaterials from './components/BillOfMaterials.vue'
+import GuidedTour, { type TourStep } from './components/GuidedTour.vue'
+import InspectionSheet from './components/InspectionSheet.vue'
 import PhotoCompare from './components/PhotoCompare.vue'
+import ReleaseReport from './components/ReleaseReport.vue'
 import ReviewQueue from './components/ReviewQueue.vue'
-import { loadReview, type Check, type Decision, type Review } from './engine'
+import ScenePanel from './components/ScenePanel.vue'
+import type { Check } from './engine'
+import { useReviewSession } from './useReviewSession'
+import type { TablePart, TableView } from './viewer/tableModel'
 
-const review = shallowRef<Review>()
-const result = shallowRef<ReturnType<Review['evaluate']>>()
-const loading = shallowRef(true)
-const error = shallowRef('')
+type View = 'checks' | 'bom' | 'report'
+type GuideStep = TourStep & { view: View }
+
+const tabs: { id: View; label: string }[] = [
+  { id: 'checks', label: 'Проверки' },
+  { id: 'bom', label: 'Ведомость' },
+  { id: 'report', label: 'Отчёт' },
+]
+const guide: GuideStep[] = [
+  { view: 'checks', target: 'overview', title: 'Что проверяет «Ревизия»', text: 'В новой версии комплекта поменялись стойки и крепёж. «Ревизия» сравнивает ведомости и показывает места в инструкции, которые могли устареть.' },
+  { view: 'checks', target: 'model', title: 'Сравните версии на модели', text: 'В R4 плата поднимается на 5 мм, на основании появляются два винта. Попробуйте переключить версию.' },
+  { view: 'checks', target: 'checks', title: 'Откройте замечание', text: 'Выберите проверку, чтобы увидеть нужное исправление. Можно заменить артикул, сверить два фото или проверить количество крепежа. Счётчик меняется после каждого результата.' },
+  { view: 'report', target: 'export', title: 'Заберите результат', text: 'Текущий отчёт хранит открытые замечания. После всех проверок та же кнопка скачает манифест выпуска с решениями и контрольными суммами.' },
+]
+
+const tourKey = 'revision:tour:v2'
+const { review, result, loading, error, decisions, manifest, checks, load, edit, reset, download } = useReviewSession()
+const view = shallowRef<View>('checks')
+const selected = shallowRef('step-04')
+const part = shallowRef<TablePart>('stand')
+const revision = shallowRef<TableView['revision']>('before')
+const tourIndex = shallowRef<number>()
+let tourReturn: { view: View; revision: TableView['revision'] } | undefined
 const photoError = shallowRef('')
-const decisions = shallowRef<Decision[]>([])
 const compare = useTemplateRef('compare')
-const workspace = useTemplateRef<HTMLElement>('workspace')
-const manifest = computed(() => result.value?.manifest)
-const checks = computed(() => {
-  const checksByID = new Map(manifest.value?.checks.map((check) => [check.id, check]))
-  return review.value?.order.flatMap((id) => {
-    const check = checksByID.get(id)
-    return check ? [check] : []
-  }) ?? []
+const help = useTemplateRef<HTMLButtonElement>('help')
+const workbench = useTemplateRef<HTMLElement>('workbench')
+const photo = computed(() => checks.value.find((check) => check.kind === 'photo'))
+const active = computed(() => checks.value.find((check) => check.id === selected.value) ?? checks.value[0])
+const total = computed(() => checks.value.filter((check) => check.state !== 'unchanged').length)
+const tourStep = computed(() => tourIndex.value === undefined ? undefined : guide[tourIndex.value])
+
+function showTour(index: number) {
+  if (tourIndex.value === undefined) tourReturn = { view: view.value, revision: revision.value }
+  view.value = guide[index].view
+  tourIndex.value = index
+}
+
+function focusWorkbench() {
+  void nextTick(() => {
+    workbench.value?.focus({ preventScroll: true })
+    workbench.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
+  })
+}
+
+function endTour(completed: boolean) {
+  tourIndex.value = undefined
+  view.value = completed ? 'checks' : tourReturn?.view ?? 'checks'
+  if (!completed && tourReturn) revision.value = tourReturn.revision
+  tourReturn = undefined
+  try {
+    localStorage.setItem(tourKey, 'seen')
+  } catch {
+    // The tour also works when storage is disabled.
+  }
+  if (completed) focusWorkbench()
+  else help.value?.focus()
+}
+
+watch(loading, (busy) => {
+  if (busy || !manifest.value) return
+  try {
+    if (localStorage.getItem(tourKey)) return
+  } catch {
+    // Show the guide once during this page visit.
+  }
+  showTour(0)
 })
-const step = computed(() => checks.value.find((check) => check.id === 'step-04'))
-const photo = computed(() => checks.value.find((check) => check.id === 'photo-04b'))
-const change = computed(() => manifest.value?.changes[0])
 
-async function load() {
-  loading.value = true
-  error.value = ''
-  try {
-    const candidate = await loadReview()
-    try {
-      result.value = candidate.evaluate([])
-    } catch (error) {
-      candidate.dispose()
-      throw error
-    }
-    review.value = candidate
-  } catch {
-    error.value = 'Не удалось открыть пример. Проверьте соединение и попробуйте снова.'
-  } finally {
-    loading.value = false
+function partFor(code: string): TablePart {
+  if (code === 'SCR-M3') return 'screws'
+  if (code === 'CTRL-01') return 'board'
+  return 'stand'
+}
+
+function selectCheck(id: string) {
+  const match = checks.value.find((check) => check.id === id)
+  if (!match) return
+  selected.value = id
+  part.value = partFor(match.previousPart)
+  view.value = 'checks'
+}
+
+function selectPart(value: TablePart) {
+  const match = checks.value.find((check) => partFor(check.previousPart) === value)
+  if (match) selectCheck(match.id)
+  else part.value = value
+}
+
+function inspectPart() {
+  selectPart(part.value)
+  focusWorkbench()
+}
+
+function highlightPart(code: string) {
+  part.value = partFor(code)
+  if (code === 'ST-20') revision.value = 'before'
+  if (code === 'ST-25') revision.value = 'after'
+  document.getElementById('model')?.scrollIntoView({
+    block: 'nearest',
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+  })
+}
+
+function updateStep(check: Check) {
+  if (check.state === 'resolved') edit(check.id)
+  else if (check.targetPart && edit(check.id, { reference: check.id, part: check.targetPart })) revision.value = 'after'
+}
+
+function updateQuantity(check: Check, qty: number) {
+  if (!check.targetPart) return
+  if (edit(check.id, { reference: check.id, part: check.targetPart, qty }) && qty === check.targetQty) {
+    revision.value = 'after'
   }
-}
-
-function apply(next: Decision[]) {
-  if (!review.value) return false
-  try {
-    result.value = review.value.evaluate(next)
-    decisions.value = next
-    error.value = ''
-    return true
-  } catch {
-    error.value = 'Не удалось пересчитать проверку. Предыдущее решение сохранено.'
-    return false
-  }
-}
-
-function edit(check: Check, decision?: Decision) {
-  const next = decisions.value.filter((previous) => previous.reference !== check.id)
-  if (decision) next.push(decision)
-  return apply(next)
-}
-
-function toggleStep(check: Check) {
-  if (check.state === 'resolved') edit(check)
-  else if (check.targetPart) edit(check, { reference: check.id, part: check.targetPart })
 }
 
 function openComparison() {
@@ -76,8 +135,10 @@ function openComparison() {
 function confirmPhoto() {
   if (!photo.value?.targetPart || !review.value?.images.after) return
   const { after, sha256 } = review.value.photo
-  const saved = edit(photo.value, { reference: photo.value.id, part: photo.value.targetPart, photo: after, sha256 })
+  const reference = photo.value.id
+  const saved = edit(reference, { reference, part: photo.value.targetPart, photo: after, sha256 })
   if (saved && photo.value.state === 'resolved') {
+    revision.value = 'after'
     compare.value?.close()
     return
   }
@@ -86,103 +147,96 @@ function confirmPhoto() {
     : 'Не удалось подтвердить кадр. Сверка осталась открытой.'
 }
 
-function reset() {
-  if (apply([])) workspace.value?.focus()
+function resetExample() {
+  if (!reset()) return
+  selectCheck('step-04')
+  revision.value = 'before'
+  focusWorkbench()
 }
-
-function download() {
-  if (!result.value) return
-  const blob = new Blob([result.value.json], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = result.value.manifest.open ? 'revision-report.json' : 'release-manifest.json'
-  link.click()
-  // Keep the URL valid until the browser has started the download.
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
-onMounted(load)
-onUnmounted(() => review.value?.dispose())
 </script>
 
 <template>
-  <a class="skip" href="#workspace">К рабочему листу</a>
+  <a class="skip" href="#inspection-workspace">К проверке инструкции</a>
   <header class="masthead">
     <div class="wrap header-inner">
       <div class="brand">
         <span class="brand-mark" aria-hidden="true"></span>
         <h1>Ревизия</h1>
       </div>
-      <span class="header-note">Проверка инструкции</span>
-      <span class="demo-label">Учебный пример</span>
+      <span class="header-note">Проверка инструкции перед выпуском</span>
+      <button ref="help" class="button header-help" type="button" :disabled="!manifest" @click="showTour(0)">Как это работает</button>
     </div>
   </header>
 
-  <main id="workspace" ref="workspace" class="wrap" tabindex="-1">
-    <div class="intro">
-      <div>
-        <h2>Световой стол</h2>
-        <p>Четыре стойки заменили. Сверьте шаг сборки и фотографию перед выпуском инструкции.</p>
+  <main class="wrap">
+    <section class="intro">
+      <div class="intro-copy" data-tour="overview">
+        <h2>Комплект изменился.<br class="title-break"> Что поправить<br class="title-break"> в инструкции?</h2>
+        <p>«Ревизия» сравнивает составы набора и находит шаги, фотографии и количества, которые нужно сверить перед выпуском.</p>
+        <div v-if="manifest" class="intro-actions">
+          <a class="button primary" href="#inspection-workspace" @click="view = 'checks'">Открыть проверку</a>
+          <span class="release-tag mono">{{ manifest.before }} <span aria-hidden="true">→</span> {{ manifest.after }}</span>
+        </div>
+        <p class="intro-context">В учебном примере у светового стола заменили четыре стойки и добавили два винта.</p>
       </div>
-      <div v-if="manifest" class="intro-actions">
-        <a class="review-jump" href="#release-review">К проверкам</a>
-        <button v-if="decisions.length" class="quiet reset" type="button" @click="reset">Сбросить пример</button>
+      <div v-if="review && manifest" id="model">
+        <ScenePanel :part="part" :revision="revision" :before="manifest.before" :after="manifest.after" :images="review.images"
+          @select="selectPart" @revision="revision = $event" @inspect="inspectPart" />
       </div>
-    </div>
+      <p v-else-if="loading" class="load-line" role="status">Загружаем модель и ведомости…</p>
+    </section>
 
-    <p v-if="loading" class="message" role="status">Открываем рабочий лист…</p>
     <div v-if="error" class="message failure" role="alert">
       <p>{{ error }}</p>
       <button v-if="!manifest && !loading" class="button" type="button" @click="load">Попробовать снова</button>
     </div>
 
-    <div v-if="manifest && step && photo && review" class="workspace">
-      <aside class="parts" aria-labelledby="parts-title">
-        <h3 id="parts-title">Комплектация</h3>
-        <p class="revision-pair mono">{{ manifest.before }} <span aria-hidden="true">→</span> {{ manifest.after }}</p>
-        <dl class="part-list">
-          <div v-if="change" class="changed-part">
-            <dt>Стойки платы</dt>
-            <dd class="part-numbers mono"><s>{{ change.from }}</s><span aria-hidden="true">→</span><strong>{{ change.to }}</strong></dd>
-            <dd class="part-detail">{{ change.beforeQty }} шт. · 20 → 25 мм</dd>
-          </div>
-          <div v-else>
-            <dt>Стойки платы</dt>
-            <dd class="part-detail">Замена не задана</dd>
-          </div>
+    <section v-if="manifest && active && review && result" id="inspection-workspace" ref="workbench" class="workbench" tabindex="-1" aria-labelledby="workspace-title">
+      <header class="workbench-header">
+        <div>
+          <p class="workbench-kit mono">Световой стол / {{ manifest.before }} → {{ manifest.after }}</p>
+          <h2 id="workspace-title">Проверка выпуска</h2>
+        </div>
+        <div class="release-status" role="status" aria-atomic="true" :data-complete="manifest.open === 0">
+          <strong data-testid="remaining" class="mono">{{ manifest.open }}</strong>
           <div>
-            <dt>Плата контроллера</dt>
-            <dd class="mono">CTRL-01</dd>
-            <dd class="part-detail">Без изменений</dd>
+            <span>{{ manifest.open ? 'Осталось проверить' : 'Проверки пройдены' }}</span>
+            <progress :max="total || 1" :value="total - manifest.open" aria-label="Ход проверки"></progress>
           </div>
-        </dl>
-      </aside>
+        </div>
+        <button class="button export" :class="{ primary: !manifest.open }" data-tour="export" type="button" @click="download">
+          {{ manifest.open ? 'Скачать текущий отчёт' : 'Скачать манифест' }}
+        </button>
+      </header>
 
-      <ManualSheet :step="step" :photo="photo" :images="review.images" :before="manifest.before" :after="manifest.after" />
+      <div class="workbench-nav">
+        <div class="workspace-tabs" data-tour="checks-fallback" role="group" aria-label="Раздел проверки">
+          <button v-for="tab in tabs" :key="tab.id" type="button" :aria-pressed="view === tab.id" @click="view = tab.id">{{ tab.label }}</button>
+        </div>
+        <button v-if="decisions.length" class="text-action reset" type="button" @click="resetExample">Сбросить пример</button>
+      </div>
 
-      <ReviewQueue
-        :checks="checks"
-        :remaining="manifest.open"
-        @step="toggleStep"
-        @photo="openComparison"
-        @download="download"
-      />
-      <PhotoCompare
-        ref="compare"
-        :images="review.images"
-        :error="photoError"
-        :resolved="photo.state === 'resolved'"
-        :before="manifest.before"
-        :after="manifest.after"
-        @confirm="confirmPhoto"
-        @undo="edit(photo)"
-      />
-    </div>
+      <div v-show="view === 'checks'" class="inspection-grid" id="release-review">
+        <ReviewQueue :checks="checks" :selected="selected" @select="selectCheck" />
+        <InspectionSheet :check="active" :images="review.images" :before="manifest.before" :after="manifest.after"
+          @step="updateStep" @photo="openComparison" @quantity="updateQuantity" @undo="edit($event.id)" />
+      </div>
+      <BillOfMaterials v-show="view === 'bom'" :rows="manifest.bom" :before="manifest.before" :after="manifest.after"
+        :csv="review.csv" @select="highlightPart" />
+      <ReleaseReport v-show="view === 'report'" :report="manifest" :json="result.json" @select="selectCheck" />
+
+      <PhotoCompare ref="compare" :images="review.images" :error="photoError" :resolved="photo?.state === 'resolved'"
+        :before="manifest.before" :after="manifest.after" @confirm="confirmPhoto" @undo="photo && edit(photo.id)" />
+    </section>
+
+    <GuidedTour v-if="tourStep && tourIndex !== undefined" :step="tourStep" :index="tourIndex" :count="guide.length"
+      :action="tourStep.target === 'model' && manifest ? 'Показать ' + (revision === 'before' ? manifest.after : manifest.before) : undefined"
+      @action="revision = revision === 'before' ? 'after' : 'before'"
+      @next="showTour(tourIndex + 1)" @back="showTour(tourIndex - 1)" @close="endTour" />
   </main>
 
   <footer class="wrap footer">
-    <p>Демонстрация на авторских данных. Содержание снимка сверяет редактор.</p>
-    <p class="mono">Go / WASM · Vue</p>
+    <p>Учебные данные и исходная модель Blender. Фото сверяет редактор.</p>
+    <p class="mono">Go / WASM · Vue · Three.js</p>
   </footer>
 </template>
