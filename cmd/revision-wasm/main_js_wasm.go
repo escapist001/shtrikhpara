@@ -4,7 +4,7 @@ import (
 	"io/fs"
 	"syscall/js"
 
-	"github.com/escapist001/revision/internal/revision"
+	"github.com/escapist001/shtrikhpara/internal/revision"
 )
 
 func main() {

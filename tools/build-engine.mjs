@@ -18,3 +18,4 @@ try {
   rmSync(binary, { force: true })
 }
 copyFileSync(join(root, 'lib', 'wasm', 'wasm_exec.js'), join(destination, 'wasm_exec.js'))
+copyFileSync(join(root, 'LICENSE'), join(destination, 'LICENSE'))

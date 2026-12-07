@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/escapist001/revision/internal/revision"
+	"github.com/escapist001/shtrikhpara/internal/revision"
 )
 
 func main() {

@@ -39,7 +39,7 @@ const parts: { id: TablePart; label: string }[] = [
           :revision="revision"
           :part="part"
           :exploded="exploded"
-          :still="revision === 'after' ? (images.after ?? images.before) : images.before"
+          :still="revision === 'after' ? images.after : images.before"
           @select="emit('select', $event)"
         />
         <p v-if="delta" class="scene-delta mono">

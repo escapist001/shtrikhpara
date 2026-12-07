@@ -3,7 +3,7 @@ import { onMounted, onUnmounted, shallowRef, useTemplateRef, watch } from 'vue'
 import type { TablePart, TableView } from '../viewer/tableModel'
 import type { TableViewerControl } from '../viewer/tableViewer'
 
-const props = defineProps<TableView & { still: string }>()
+const props = defineProps<TableView & { still?: string }>()
 const emit = defineEmits<{ select: [part: TablePart] }>()
 const viewport = useTemplateRef('viewport')
 const canvas = useTemplateRef('canvas')
@@ -103,7 +103,7 @@ defineExpose({ reset, state })
 <template>
   <div ref="viewport" class="table-viewer" :data-viewer="state">
     <img
-      v-if="state !== 'live'"
+      v-if="state !== 'live' && still"
       class="table-viewer__still"
       :src="still"
       width="1280"
@@ -128,7 +128,9 @@ defineExpose({ reset, state })
       @keydown="orbitFromKeyboard"
       @webglcontextlost="showStill"
     />
-    <span v-if="state === 'still'" class="table-viewer__status" role="status">3D недоступно · фотография</span>
+    <span v-if="state === 'still'" class="table-viewer__status" role="status">
+      {{ still ? '3D недоступно · фотография' : 'Кадр этой версии недоступен' }}
+    </span>
   </div>
 </template>
 
