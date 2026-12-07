@@ -1,0 +1,39 @@
+{
+  "title": "Световой стол",
+  "before": "R3",
+  "after": "R4",
+  "replacements": [
+    {
+      "from": "ST-20",
+      "to": "ST-25"
+    }
+  ],
+  "references": [
+    {
+      "id": "step-04",
+      "kind": "step",
+      "label": "Шаг 04",
+      "page": 6,
+      "part": "ST-20"
+    },
+    {
+      "id": "photo-04b",
+      "kind": "photo",
+      "label": "Фото 04-Б",
+      "page": 6,
+      "part": "ST-20",
+      "photo": {
+        "before": "media/r3.webp",
+        "after": "media/r4.webp",
+        "sha256": "dba78ff7706714217ca865947c9b46365abc7fa779eb497c5612a168626bf26e"
+      }
+    },
+    {
+      "id": "step-05",
+      "kind": "step",
+      "label": "Шаг 05",
+      "page": 7,
+      "part": "CTRL-01"
+    }
+  ]
+}

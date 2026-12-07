@@ -1,0 +1,12 @@
+[
+  {
+    "reference": "step-04",
+    "part": "ST-25"
+  },
+  {
+    "reference": "photo-04b",
+    "part": "ST-25",
+    "photo": "media/r4.webp",
+    "sha256": "dba78ff7706714217ca865947c9b46365abc7fa779eb497c5612a168626bf26e"
+  }
+]
