@@ -8,7 +8,7 @@ const action = (page: Page, name: string | RegExp) => page.getByRole('button', {
 async function open(page: Page) {
   await page.addInitScript(() => localStorage.setItem('revision:tour:v2', 'seen'))
   await page.goto('./')
-  await expect(page.getByRole('heading', { name: 'Ревизия', exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Штрихпара', exact: true })).toBeVisible()
   await expect(remaining(page)).toHaveText('3')
 }
 

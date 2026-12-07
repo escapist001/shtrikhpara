@@ -45,6 +45,7 @@ function reset() {
 
 function startDrag(event: PointerEvent) {
   if (!viewer || gesture || event.button !== 0 || !event.isPrimary) return
+  viewer.holdOrbit()
   gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, distance: 0 }
   canvas.value?.setPointerCapture(event.pointerId)
 }
@@ -168,16 +169,17 @@ defineExpose({ reset, state })
 }
 
 .table-viewer__canvas:focus-visible {
-  outline: 2px solid var(--signal, #ab371a);
-  outline-offset: -3px;
+  outline: 2px solid var(--focus);
+  outline-offset: -4px;
+  box-shadow: inset 0 0 0 2px var(--paper);
 }
 
 .table-viewer__status {
   position: absolute;
   inset: auto auto .6rem .6rem;
   padding: .2rem .4rem;
-  background: var(--paper, #f7f5ee);
-  color: var(--ink, #222823);
+  background: var(--paper);
+  color: var(--ink);
   font-size: .73rem;
   pointer-events: none;
 }

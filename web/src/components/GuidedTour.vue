@@ -58,7 +58,12 @@ watch(() => props.index, showStep)
     <dialog ref="layer" class="guide" aria-labelledby="guide-title" aria-describedby="guide-description" @cancel.prevent="finish(false)">
       <div :key="index" class="guide-spot" :style="spot" aria-hidden="true"></div>
       <section ref="card" class="guide-card">
-        <p class="guide-progress mono">Шаг {{ index + 1 }} из {{ count }}</p>
+        <div class="guide-top">
+          <p class="guide-progress">Шаг {{ index + 1 }} из {{ count }}</p>
+          <div class="guide-bars" aria-hidden="true">
+            <span v-for="stepNumber in count" :key="stepNumber" :data-shown="stepNumber <= index + 1"></span>
+          </div>
+        </div>
         <h2 id="guide-title" ref="title" tabindex="-1">{{ step.title }}</h2>
         <p id="guide-description">{{ step.text }}</p>
         <button v-if="action" class="button guide-demo" type="button" @click="emit('action')">{{ action }}</button>

@@ -20,6 +20,32 @@ import { loadTableModel, type TableView } from './tableModel'
 
 export type TableViewerControl = Awaited<ReturnType<typeof createTableViewer>>
 
+function spring(value: number, response: number) {
+  return { value, target: value, velocity: 0, rate: 6 / response }
+}
+
+type Spring = ReturnType<typeof spring>
+
+function snap(axis: Spring, value: number) {
+  axis.target = value
+  axis.value = value
+  axis.velocity = 0
+}
+
+function advance(axis: Spring, seconds: number) {
+  const distance = axis.value - axis.target
+  if (Math.abs(distance) < .001 && Math.abs(axis.velocity) < .015) {
+    snap(axis, axis.target)
+    return false
+  }
+  // Critical damping keeps both position and velocity continuous when the target changes.
+  const decay = Math.exp(-axis.rate * seconds)
+  const slope = axis.velocity + axis.rate * distance
+  axis.value = axis.target + (distance + slope * seconds) * decay
+  axis.velocity = (axis.velocity - axis.rate * slope * seconds) * decay
+  return true
+}
+
 export async function createTableViewer(
   canvas: HTMLCanvasElement,
   viewport: HTMLElement,
@@ -75,6 +101,11 @@ export async function createTableViewer(
   const camera = new OrthographicCamera(-1, 1, 1, -1, .01, 1.6)
   const startOrbit = new Spherical().setFromVector3(model.cameraPosition.clone().sub(model.center))
   const orbit = startOrbit.clone()
+  const revision = spring(0, .26)
+  const explosion = spring(0, .38)
+  const azimuth = spring(startOrbit.theta, .32)
+  const elevation = spring(startOrbit.phi, .32)
+  const axes = [revision, explosion, azimuth, elevation]
   const target = new Vector3()
   const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
   const raycaster = new Raycaster()
@@ -82,11 +113,9 @@ export async function createTableViewer(
   const heightFloor = model.frameWidth * .66
   const resizeObserver = new ResizeObserver(requestDraw)
   let frame = 0
+  let lastDraw = 0
   let width = 0
   let height = 0
-  let revision = 0
-  let explosion = 0
-  let movement: { fromRevision: number; toRevision: number; fromExplosion: number; toExplosion: number; start: number } | undefined
 
   function draw(now: number) {
     frame = 0
@@ -99,29 +128,30 @@ export async function createTableViewer(
       height = nextHeight
       renderer.setSize(width, height, false)
     }
-    if (movement) {
-      const duration = movement.toExplosion !== movement.fromExplosion ? 420 : 290
-      const progress = motionPreference.matches ? 1 : MathUtils.clamp((now - movement.start) / duration, 0, 1)
-      const eased = 1 - (1 - progress) ** 3
-      revision = MathUtils.lerp(movement.fromRevision, movement.toRevision, eased)
-      explosion = MathUtils.lerp(movement.fromExplosion, movement.toExplosion, eased)
-      if (progress === 1) movement = undefined
+    const seconds = lastDraw ? (now - lastDraw) / 1000 : 1 / 60
+    let moving = false
+    for (const axis of axes) {
+      if (motionPreference.matches) snap(axis, axis.target)
+      else if (advance(axis, seconds)) moving = true
     }
-    model.pose(revision, explosion)
+    lastDraw = moving ? now : 0
+    model.pose(revision.value, explosion.value)
 
     target.copy(model.center)
-    target.y += .017 * explosion
+    target.y += .017 * explosion.value
+    orbit.theta = azimuth.value
+    orbit.phi = elevation.value
     camera.position.setFromSpherical(orbit).add(target)
     camera.lookAt(target)
     const aspect = width / height
-    const halfHeight = Math.max(heightFloor, model.frameWidth / aspect) * (.5 + .055 * explosion)
+    const halfHeight = Math.max(heightFloor, model.frameWidth / aspect) * (.5 + .055 * explosion.value)
     camera.top = halfHeight
     camera.bottom = -halfHeight
     camera.left = -halfHeight * aspect
     camera.right = halfHeight * aspect
     camera.updateProjectionMatrix()
     renderer.render(scene, camera)
-    if (movement) requestDraw()
+    if (moving) requestDraw()
   }
 
   function requestDraw() {
@@ -133,25 +163,30 @@ export async function createTableViewer(
     const toRevision = view.revision === 'after' ? 1 : 0
     const toExplosion = view.exploded ? 1 : 0
     if (immediate || motionPreference.matches) {
-      movement = undefined
-      revision = toRevision
-      explosion = toExplosion
-    } else if (movement?.toRevision !== toRevision || movement?.toExplosion !== toExplosion) {
-      movement = revision === toRevision && explosion === toExplosion ? undefined : {
-        fromRevision: revision, toRevision, fromExplosion: explosion, toExplosion, start: performance.now(),
-      }
+      snap(revision, toRevision)
+      snap(explosion, toExplosion)
+    } else {
+      revision.target = toRevision
+      explosion.target = toExplosion
     }
     requestDraw()
   }
 
   function rotate(x: number, y: number) {
-    orbit.theta -= x
-    orbit.phi = MathUtils.clamp(orbit.phi - y, .21, 1.43)
+    snap(azimuth, azimuth.value - x)
+    snap(elevation, MathUtils.clamp(elevation.value - y, .21, 1.43))
     requestDraw()
   }
 
+  function holdOrbit() {
+    snap(azimuth, azimuth.value)
+    snap(elevation, elevation.value)
+  }
+
   function reset() {
-    orbit.copy(startOrbit)
+    const turn = 2 * Math.PI
+    azimuth.target = startOrbit.theta + turn * Math.round((azimuth.value - startOrbit.theta) / turn)
+    elevation.target = startOrbit.phi
     requestDraw()
   }
 
@@ -181,5 +216,5 @@ export async function createTableViewer(
   update(readView(), true)
   cancelAnimationFrame(frame)
   draw(performance.now())
-  return { update, rotate, reset, pick, dispose }
+  return { update, rotate, holdOrbit, reset, pick, dispose }
 }

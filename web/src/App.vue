@@ -20,13 +20,14 @@ const tabs: { id: View; label: string }[] = [
   { id: 'report', label: 'Отчёт' },
 ]
 const guide: GuideStep[] = [
-  { view: 'checks', target: 'overview', title: 'Что проверяет «Ревизия»', text: 'В новой версии комплекта поменялись стойки и крепёж. «Ревизия» сравнивает ведомости и показывает места в инструкции, которые могли устареть.' },
-  { view: 'checks', target: 'model', title: 'Сравните версии на модели', text: 'В R4 плата поднимается на 5 мм, на основании появляются два винта. Попробуйте переключить версию.' },
+  { view: 'checks', target: 'overview', title: 'Что проверяет «Штрихпара»', text: 'В новой версии комплекта поменялись стойки и крепёж. «Штрихпара» сравнивает ведомости и показывает места в инструкции, которые могли устареть.' },
+  { view: 'checks', target: 'model', title: 'Сравните версии на модели', text: 'В R4 плата поднимается на 5 мм. На основании появляются два винта.' },
   { view: 'checks', target: 'checks', title: 'Откройте замечание', text: 'Выберите проверку, чтобы увидеть нужное исправление. Можно заменить артикул, сверить два фото или проверить количество крепежа. Счётчик меняется после каждого результата.' },
   { view: 'report', target: 'export', title: 'Заберите результат', text: 'Текущий отчёт хранит открытые замечания. После всех проверок та же кнопка скачает манифест выпуска с решениями и контрольными суммами.' },
 ]
 
 const tourKey = 'revision:tour:v2'
+const brandMark = `${import.meta.env.BASE_URL}mark.svg`
 const { review, result, loading, error, decisions, manifest, checks, load, edit, reset, download } = useReviewSession()
 const view = shallowRef<View>('checks')
 const selected = shallowRef('step-04')
@@ -160,22 +161,31 @@ function resetExample() {
   <header class="masthead">
     <div class="wrap header-inner">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true"></span>
-        <h1>Ревизия</h1>
+        <img class="brand-mark" :src="brandMark" width="34" height="32" alt="">
+        <h1>Штрихпара</h1>
       </div>
-      <span class="header-note">Проверка инструкции перед выпуском</span>
+      <span class="header-note">Сверка инструкции и комплекта</span>
       <button ref="help" class="button header-help" type="button" :disabled="!manifest" @click="showTour(0)">Как это работает</button>
     </div>
   </header>
 
   <main class="wrap">
     <section class="intro">
-      <div class="intro-copy" data-tour="overview">
-        <h2>Комплект изменился.<br class="title-break"> Что поправить<br class="title-break"> в инструкции?</h2>
-        <p>«Ревизия» сравнивает составы набора и находит шаги, фотографии и количества, которые нужно сверить перед выпуском.</p>
-        <div v-if="manifest" class="intro-actions">
-          <a class="button primary" href="#inspection-workspace" @click="view = 'checks'">Открыть проверку</a>
-          <span class="release-tag mono">{{ manifest.before }} <span aria-hidden="true">→</span> {{ manifest.after }}</span>
+      <div class="intro-copy">
+        <div class="intro-story" data-tour="overview">
+          <h2><span class="intro-lead">Комплект изменился.</span> Что поправить в инструкции?</h2>
+          <p>Сравните две версии комплекта и найдите, какие шаги, фотографии и количества нужно сверить перед выпуском.</p>
+          <div v-if="manifest" class="intro-actions">
+            <a class="button primary" href="#inspection-workspace" @click="view = 'checks'">
+              Открыть проверку
+              <svg class="button-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M8 3v9m-4-4 4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </a>
+            <span class="release-tag mono">
+              <span class="version-old">{{ manifest.before }}</span><span>→</span><span class="version-new">{{ manifest.after }}</span>
+            </span>
+          </div>
         </div>
         <p class="intro-context">В учебном примере у светового стола заменили четыре стойки и добавили два винта.</p>
       </div>

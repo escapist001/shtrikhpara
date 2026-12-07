@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { shallowRef, useTemplateRef } from 'vue'
+import { computed, shallowRef, useTemplateRef } from 'vue'
 import TableViewer from './TableViewer.vue'
 import type { PhotoSources } from '../engine'
 import type { TablePart, TableView } from '../viewer/tableModel'
 
-defineProps<{ part: TablePart; revision: TableView['revision']; before: string; after: string; images: PhotoSources }>()
+const props = defineProps<{ part: TablePart; revision: TableView['revision']; before: string; after: string; images: PhotoSources }>()
 const emit = defineEmits<{ select: [part: TablePart]; revision: [value: TableView['revision']]; inspect: [] }>()
 const exploded = shallowRef(false)
 const viewer = useTemplateRef('viewer')
+const delta = computed(() => {
+  if (props.part === 'stand') return { before: 20, after: 25, unit: 'мм' }
+  if (props.part === 'screws') return { before: 4, after: 6, unit: 'шт.' }
+})
 
 const parts: { id: TablePart; label: string }[] = [
   { id: 'stand', label: 'Стойки' },
@@ -20,13 +24,13 @@ const parts: { id: TablePart; label: string }[] = [
   <section class="scene-panel" aria-label="Интерактивная модель комплекта">
     <div data-tour="model">
       <div class="scene-tools">
-        <div class="segmented" role="group" aria-label="Версия модели">
+        <div class="segmented" :data-revision="revision" role="group" aria-label="Версия модели">
           <button type="button" :aria-pressed="revision === 'before'" @click="emit('revision', 'before')">До <span class="mono">{{ before }}</span></button>
           <button type="button" :aria-pressed="revision === 'after'" @click="emit('revision', 'after')">После <span class="mono">{{ after }}</span></button>
         </div>
         <div class="scene-actions">
           <button type="button" :aria-pressed="exploded" :disabled="viewer?.state !== 'live'" class="scene-tool" @click="exploded = !exploded">{{ exploded ? 'Собрать' : 'Разнести детали' }}</button>
-          <button type="button" :disabled="viewer?.state !== 'live'" class="scene-tool scene-reset" @click="viewer?.reset()">Исходный ракурс</button>
+          <button type="button" :disabled="viewer?.state !== 'live'" class="scene-tool" @click="viewer?.reset()">Исходный ракурс</button>
         </div>
       </div>
       <div class="scene-stage">
@@ -38,7 +42,11 @@ const parts: { id: TablePart; label: string }[] = [
           :still="revision === 'after' ? (images.after ?? images.before) : images.before"
           @select="emit('select', $event)"
         />
-        <span class="scene-id mono">Световой стол / {{ revision === 'before' ? before : after }}</span>
+        <p v-if="delta" class="scene-delta mono">
+          <span class="version-old">{{ delta.before }}</span><span> → </span>
+          <span class="version-new">{{ delta.after }}</span><span>{{ delta.unit }}</span>
+        </p>
+        <span class="scene-id">Световой стол</span>
       </div>
     </div>
     <div class="scene-bottom">
