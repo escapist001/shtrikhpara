@@ -13,9 +13,17 @@ func main() {
 	project := flag.String("project", "web/public/demo", "directory with a revision project")
 	decisionsFile := flag.String("decisions", "", "optional JSON file of review decisions")
 	check := flag.Bool("check", false, "exit with status 1 when checks remain open")
+	studioOperation := flag.String("studio", "", "studio operation: compare, csv, release, bundle, verify, verify-bundle")
+	input := flag.String("input", "-", "studio input file, or - for stdin")
 	flag.Parse()
 
-	status, err := run(*project, *decisionsFile, *check)
+	var status int
+	var err error
+	if *studioOperation != "" {
+		status, err = runStudio(*studioOperation, *input, *check)
+	} else {
+		status, err = run(*project, *decisionsFile, *check)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)

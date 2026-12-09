@@ -4,7 +4,7 @@ test.use({ launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-s
 
 test('compare revisions, explode the model and select a check from its part', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('revision:tour:v2', 'seen'))
-  await page.goto('./')
+  await page.goto('./#/legacy')
   const viewer = page.locator('.table-viewer')
   const caption = page.locator('.scene-caption')
   await expect(viewer).toHaveAttribute('data-viewer', 'live', { timeout: 15_000 })

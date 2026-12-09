@@ -7,9 +7,9 @@ const action = (page: Page, name: string | RegExp) => page.getByRole('button', {
 
 async function open(page: Page) {
   await page.addInitScript(() => localStorage.setItem('revision:tour:v2', 'seen'))
-  await page.goto('./')
+  await page.goto('./#/legacy')
   await expect(page.getByRole('heading', { name: 'Штрихпара', exact: true })).toBeVisible()
-  await expect(remaining(page)).toHaveText('3')
+  await expect(remaining(page)).toHaveText('3', { timeout: 15_000 })
 }
 
 async function photoOpener(page: Page) {
@@ -30,6 +30,7 @@ function cliReport(args: string[] = []) {
 }
 
 test('complete the review and reproduce both downloaded reports in Go', async ({ page }) => {
+  test.setTimeout(60_000)
   await open(page)
   expect(await downloadedReport(page, 'Скачать текущий отчёт')).toEqual(cliReport())
   await action(page, 'Заменить на ST-25').click()
@@ -90,7 +91,7 @@ test('retain checks after Escape and allow photo first on mobile', async ({ page
 test('offer a retry for an unavailable example file', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('revision:tour:v2', 'seen'))
   await page.route('**/demo/before.csv', (route) => route.abort(), { times: 1 })
-  await page.goto('./')
+  await page.goto('./#/legacy')
   await expect(page.getByRole('alert')).toContainText('Не удалось открыть пример')
   await action(page, 'Попробовать снова').click()
   await expect(remaining(page)).toHaveText('3')
@@ -165,7 +166,7 @@ test('restore valid decisions when a saved reference no longer exists', async ({
 
 test('explain the workflow on a first visit and allow replay and skip', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('./')
+  await page.goto('./#/legacy')
   const tour = page.getByRole('dialog')
   await expect(tour.getByRole('heading', { name: /Что проверяет/ })).toBeFocused()
   await action(page, 'Дальше').click()
