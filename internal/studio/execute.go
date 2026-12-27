@@ -45,12 +45,15 @@ func Execute(operation string, data []byte) ([]byte, error) {
 		return json.Marshal(parts)
 	case "verify":
 		return json.Marshal(VerifyManifest(data))
-	case "verify-bundle":
+	case "verify-bundle", "inspect-bundle":
 		var input struct {
 			Data []byte `json:"data"`
 		}
 		if err := DecodeArchiveEnvelope(data, &input); err != nil {
 			return nil, err
+		}
+		if operation == "inspect-bundle" {
+			return json.Marshal(InspectBundle(input.Data))
 		}
 		snapshot, result := VerifyBundle(input.Data)
 		output := BundleVerification{Validation: result}
