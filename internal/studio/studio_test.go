@@ -151,6 +151,10 @@ func TestPackageIsReproducibleAndDetectsChangedInstructions(t *testing.T) {
 	if check.Valid || !strings.Contains(strings.Join(check.Errors, " "), "instruction.html") {
 		t.Fatalf("changed instruction accepted: %#v", check)
 	}
+	if report := BundleReport(tampered.Bytes()); report.Snapshot != nil || report.Validation.Valid ||
+		len(report.Files) != 0 || report.TotalBytes != 0 || report.CompressedBytes != 0 {
+		t.Fatal("tampered instructions exposed an unverified snapshot or inventory")
+	}
 	var document map[string]any
 	if err := json.Unmarshal(manifest, &document); err != nil {
 		t.Fatal(err)

@@ -18,6 +18,7 @@
 1. В ведомости оставь 12 кассет для установки и 2 в запасе.
 2. В шаге «Установить кассеты» исправь количество и привяжи к нему ячейку № 12.
 3. Проверь, что все замечания закрыты, и скачай ZIP с инструкцией.
+4. Перетащи ZIP в [проверку пакета](https://escapist001.github.io/shtrikhpara/#/verify). После сверки в поиске набери `source/`, чтобы найти обе исходные ведомости.
 
 ## Ещё четыре сборки
 
@@ -71,9 +72,10 @@ go run ./cmd/studio-server -dist dist -database-url "postgres://studio:studio-de
 
 ## Как проверить выпуск
 
-В ZIP лежат инструкция `manual.html`, исходные и нормализованные ведомости, материалы и `manifest.json`. Сервер хранит время выпуска и историю действий отдельно в журнале, поэтому проверку можно повторить локально без доступа к API.
+В ZIP лежат инструкция `instruction.html`, исходные и нормализованные ведомости, материалы и `manifest.json`. Сервер хранит время выпуска и историю действий отдельно в журнале, поэтому проверку можно повторить локально без доступа к API.
 
 ```sh
+go run ./cmd/revision -studio inspect-bundle -input release.zip -check
 go run ./cmd/revision -studio verify-bundle -input release.zip -check
 go run ./cmd/revision -studio verify -input manifest.json -check
 ```

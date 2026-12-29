@@ -218,6 +218,13 @@ export async function restore(project: Project, release: Release, revision: stri
 }
 
 export function bundle(manifest: Manifest) { return local<{ data: string }>('bundle', manifest) }
+export interface BundleInspection {
+  validation: Verification
+  snapshot?: { project: Project } & Pair
+  files: { path: string; bytes: number; compressedBytes: number }[]
+  totalBytes: number
+  compressedBytes: number
+}
 export function verifyBundle(data: string) {
-  return execute<{ validation: Verification; snapshot?: { project: Project } & Pair }>('verify-bundle', { data })
+  return execute<BundleInspection>('verify-bundle', { data })
 }

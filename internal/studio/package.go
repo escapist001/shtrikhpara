@@ -45,8 +45,8 @@ type Verification struct {
 }
 
 type BundleVerification struct {
-	Validation Verification  `json:"validation"`
-	Snapshot   *CompareInput `json:"snapshot,omitempty"`
+	BundleInspection
+	Snapshot *CompareInput `json:"snapshot,omitempty"`
 }
 
 func BuildManifest(input CompareInput) ([]byte, error) {
@@ -165,11 +165,18 @@ func verifyManifest(data []byte) (Manifest, Verification) {
 }
 
 func VerifyBundle(data []byte) (CompareInput, Verification) {
+	snapshot, validation, _ := verifyBundle(data)
+	return snapshot, validation
+}
+
+// Список записей отдаём только после проверки всех файлов. Для просмотра
+// выпуска в браузере не придётся повторно читать каталог ZIP.
+func verifyBundle(data []byte) (CompareInput, Verification, []*zip.File) {
 	result := Verification{Errors: []string{}}
-	fail := func(problem string) (CompareInput, Verification) {
+	fail := func(problem string) (CompareInput, Verification, []*zip.File) {
 		result.Valid = false
 		result.Errors = append(result.Errors, problem)
-		return CompareInput{}, result
+		return CompareInput{}, result, nil
 	}
 	if len(data) > MaxInputBytes {
 		return fail("archive exceeds 32 MiB")
@@ -203,7 +210,7 @@ func VerifyBundle(data []byte) (CompareInput, Verification) {
 	}
 	manifest, result := verifyManifest(manifestBytes)
 	if !result.Valid {
-		return CompareInput{}, result
+		return CompareInput{}, result, nil
 	}
 	delete(fragments, "manifest.json")
 	for _, expected := range manifest.Files {
@@ -223,9 +230,9 @@ func VerifyBundle(data []byte) (CompareInput, Verification) {
 	}
 	result.Valid = len(result.Errors) == 0
 	if !result.Valid {
-		return CompareInput{}, result
+		return CompareInput{}, result, nil
 	}
-	return manifest.Snapshot, result
+	return manifest.Snapshot, result, reader.File
 }
 
 func readZipEntry(entry *zip.File) ([]byte, error) {

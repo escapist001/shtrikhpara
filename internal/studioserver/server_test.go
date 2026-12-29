@@ -100,6 +100,31 @@ func TestConcurrentWritesOneWinner(t *testing.T) {
 	})
 }
 
+func TestBundleInventoryEndpoints(t *testing.T) {
+	handler := NewHandler(nil, "")
+	_, data, err := studio.BuildPackage(studio.CompareInput{Project: testProject(), From: "R4", To: "R5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, operation := range []string{"inspect-bundle", "verify-bundle"} {
+		post := func(archive []byte) studio.BundleVerification {
+			t.Helper()
+			response := request(handler, "POST", "/api/studio/"+operation, ImportInput{Data: archive})
+			return decodeTest[studio.BundleVerification](t, response, http.StatusOK)
+		}
+		valid := post(data)
+		if !valid.Validation.Valid || len(valid.Files) == 0 || valid.TotalBytes == 0 || valid.CompressedBytes == 0 ||
+			(valid.Snapshot != nil) != (operation == "verify-bundle") {
+			t.Fatalf("%s: wrong inventory or snapshot: %#v", operation, valid)
+		}
+		invalid := post(data[:len(data)/2])
+		if invalid.Validation.Valid || len(invalid.Validation.Errors) == 0 || invalid.Snapshot != nil ||
+			invalid.Files == nil || len(invalid.Files) != 0 || invalid.TotalBytes != 0 || invalid.CompressedBytes != 0 {
+			t.Fatalf("%s: truncated ZIP returned data: %#v", operation, invalid)
+		}
+	}
+}
+
 func TestReleaseRetriesAndStaysImmutableAfterRestart(t *testing.T) {
 	dir := t.TempDir()
 	store, err := OpenDisk(dir)

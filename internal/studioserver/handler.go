@@ -117,7 +117,7 @@ func NewHandler(store *Store, dist string) http.Handler {
 		project, err := store.Restore(r.Context(), r.PathValue("id"), r.PathValue("release"), input)
 		reply(w, project, err)
 	})
-	for _, operation := range []string{"compare", "csv", "verify", "release", "bundle", "verify-bundle"} {
+	for _, operation := range []string{"compare", "csv", "verify", "release", "bundle", "verify-bundle", "inspect-bundle"} {
 		router.HandleFunc("POST /api/studio/"+operation, func(w http.ResponseWriter, r *http.Request) {
 			data, ok := readBody(w, r)
 			if !ok {
@@ -171,7 +171,8 @@ func serveStudio(dist string) http.HandlerFunc {
 
 func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	limit := int64(studio.MaxInputBytes)
-	if r.URL.Path == "/api/studio/verify-bundle" || r.URL.Path == "/api/studio/projects/import" {
+	switch r.URL.Path {
+	case "/api/studio/verify-bundle", "/api/studio/inspect-bundle", "/api/studio/projects/import":
 		limit = limit*4/3 + 1024
 	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
