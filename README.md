@@ -5,7 +5,7 @@
 <a href="https://escapist001.github.io/shtrikhpara/#/scenes/diafragma">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/preview/cover.jpg">
-    <img src="docs/preview/cover.webp" width="100%" alt="У камеры расходятся линзы, лепестки диафрагмы и сменное кольцо объектива">
+    <img src="docs/preview/cover.webp" width="100%" alt="При разборке объектива видно расхождение в артикулах кольца — OPT-04 в инструкции и OPT-06 на модели">
   </picture>
 </a>
 
