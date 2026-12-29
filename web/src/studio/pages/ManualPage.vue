@@ -2,11 +2,17 @@
 import { computed, shallowRef, watch } from 'vue'
 import { createStep } from '../operations'
 import type { Revision, Step } from '../types'
+import AssemblyRun from './AssemblyRun.vue'
 
-const props = defineProps<{ revision: Revision; step?: string; locked: boolean; busy: boolean; assemblyLink: string }>()
+const props = defineProps<{ revision: Revision; step?: string; locked: boolean; busy: boolean; assemblyLink: string
+  projectTitle: string; scene?: string; modelUrl?: string; run: boolean }>()
 const emit = defineEmits<{ save: [steps: Step[]] }>()
 const draft = shallowRef<Step[]>([])
 const selected = shallowRef('')
+const running = shallowRef(props.run)
+const checked = shallowRef<string[]>([])
+watch(draft, () => { checked.value = [] })
+watch(() => props.run, (value) => { running.value = value })
 const active = computed(() => draft.value.find(({ id }) => id === selected.value))
 const view = computed(() => props.revision.assets?.find(({ id, view }) => view && id === active.value?.asset))
 const available = computed(() => props.revision.occurrences.filter(({ sku }) => sku === active.value?.sku))
@@ -52,6 +58,9 @@ function bind(id: string, value: boolean) {
   <div class="studio-work-grid">
     <div class="studio-panel studio-manual-index">
       <div class="studio-review-heading"><h2>Шаги сборки</h2><button class="studio-button" :disabled="locked || !revision.bom.length" @click="add">＋ Шаг</button></div>
+      <button v-if="draft.length" class="studio-button solid" style="width: 100%; margin-bottom: .85rem" @click="running = true">
+        <span aria-hidden="true">▷</span> Пробная сборка
+      </button>
       <p v-if="!draft.length" class="studio-muted">Добавь шаг и выбери артикул из ведомости.</p>
       <button v-for="(row, index) in draft" :key="row.id" type="button" class="studio-issue"
               :aria-pressed="selected === row.id" @click="selected = row.id">
@@ -103,4 +112,7 @@ function bind(id: string, value: boolean) {
       <div v-if="!locked"><button class="studio-button solid" :disabled="busy || !changed">Сохранить инструкцию</button></div>
     </form>
   </div>
+  <AssemblyRun v-if="running && draft.length" :steps="draft" :revision="revision" :initial="selected"
+               :title="projectTitle" :scene="scene" :model-url="modelUrl" :changed="changed" :locked="locked"
+               v-model:checked="checked" @close="selected = $event; running = false" />
 </template>

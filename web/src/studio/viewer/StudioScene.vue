@@ -7,6 +7,8 @@ const props = withDefaults(defineProps<{
   scene: string
   selected?: string
   compact?: boolean
+  rehearsal?: boolean
+  expanded?: boolean
   revision?: Revision
   missing?: string[]
   spares?: boolean
@@ -101,7 +103,7 @@ function currentFrame(): StudioFrame {
   const film = cinematic.value && !isCustom.value
   const pose = film ? modelAt(scene, time.value) : {
     revision: activeRevision.value === 'after' ? 1 : 0,
-    spread: spread.value,
+    spread: props.rehearsal ? Number(Boolean(props.expanded)) : spread.value,
     partMotion: scene === 'oranzhereya' || scene === 'perelist' ? 1 : partPose.value,
     section: hideSurface.value ? 1 : 0,
     spares: (props.spares ?? showSpares.value) ? 1 : 0,
@@ -119,6 +121,7 @@ function currentFrame(): StudioFrame {
 function initialCamera() {
   if (savedCamera) return savedCamera
   if (isCustom.value) return { azimuth: .53, elevation: .24, distance: 2.45, target: [0, 0, 0] } as const
+  if (props.rehearsal && sceneId.value === 'diafragma') return { ...cameraAt(profile.value, .65), distance: 2.22 }
   return cinematic.value ? cameraAt(profile.value, time.value) : profile.value.overview
 }
 
@@ -461,7 +464,7 @@ watch(() => props.play, (next, prev) => {
     cancelVideo()
   }
 })
-watch([activeRevision, selected, missingParts, () => props.spares], () => update(!cinematic.value))
+watch([activeRevision, selected, missingParts, () => props.spares, () => props.expanded], () => update(!cinematic.value))
 watch([sceneId, url], ([nextScene], [previousScene]) => {
   const reopen = status.value === 'live' || status.value === 'loading' || !!props.play
   const lastCamera = nextScene === previousScene ? renderer?.getCamera() : undefined
@@ -511,7 +514,8 @@ onMounted(() => {
   motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
   reducedMotion.value = motionPreference.matches
   motionPreference.addEventListener('change', syncMotionPreference)
-  if (props.play) beginVideoFromParent()
+  if (props.rehearsal) void activate()
+  else if (props.play) beginVideoFromParent()
   else if (isControlled.value && time.value > 0) void activate()
 })
 onUnmounted(() => {
@@ -565,7 +569,7 @@ defineExpose({ activate, pause, reset, getView, setView, captureView, applyView 
       ><span>{{ measure.label }}</span></div>
     </div>
 
-    <div v-if="!isControlled && !isCustom" class="studio-viewer__transport" aria-label="Воспроизведение сцены">
+    <div v-if="!isControlled && !isCustom && !rehearsal" class="studio-viewer__transport" aria-label="Воспроизведение сцены">
       <button type="button" class="studio-viewer__button studio-viewer__play" @click="toggleVideo">{{ playing ? 'Пауза' : reducedMotion ? 'Следующий кадр' : 'Показ' }}</button>
       <input class="studio-viewer__time" type="range" min="0" max="1000" :value="time * 1000" aria-label="Время сцены" :aria-valuetext="`${Math.round(time * profile.duration)} секунд из ${profile.duration}`" @input="seek">
       <span class="studio-viewer__clock" aria-hidden="true">{{ String(Math.round(time * profile.duration)).padStart(2, '0') }} / {{ profile.duration }} с</span>

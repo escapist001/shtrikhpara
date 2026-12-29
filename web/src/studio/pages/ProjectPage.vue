@@ -52,7 +52,7 @@ const filtered = shallowRef('')
 const published = computed(() => props.project.releases?.some(({ revision }) => revision === pair.value.to) ?? false)
 const locked = computed(() => props.project.releases?.some(({ revision, previous }) => revision === pair.value.to || previous === pair.value.to) ?? false)
 const openCount = computed(() => result.value?.issues.filter(({ resolved }) => !resolved).length)
-const model = computed(() => (phase.value === 'before' ? before.value : revision.value)?.assets?.find(({ id }) => id === 'assembly')?.data)
+const model = computed(() => (phase.value === 'before' && props.page !== 'manual' ? before.value : revision.value)?.assets?.find(({ id }) => id === 'assembly')?.data)
 const modelURL = shallowRef<string>()
 const release = shallowRef<Release>()
 const newRevision = shallowRef('')
@@ -403,6 +403,7 @@ function nextGuide() {
       </section>
 
       <ManualPage v-else-if="page === 'manual'" :revision="revision" :step="params.get('step') || undefined" :locked="locked" :busy="busy"
+                  :project-title="project.title" :scene="scene?.id" :model-url="modelURL" :run="params.get('run') === '1'"
                   :assembly-link="link('assembly')"
                   @save="patch((draft) => { draft.steps = $event })" />
       <MediaPage v-else-if="page === 'media'" :revision="revision" :before="before" :scene="project.scene" :locked="locked" :busy="busy"
